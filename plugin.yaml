@@ -1,0 +1,6 @@
+name: serial-getter
+version: 0.0.1
+downloaders:
+  - protocols:
+    - "serial"
+    command: "./jesse-store"
