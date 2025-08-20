@@ -13,4 +13,5 @@ install:
 
 serve:
 	go build -o serve cmd/serve/main.go
+	./serve
 
