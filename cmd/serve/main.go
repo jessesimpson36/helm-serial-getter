@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log"
@@ -9,6 +10,38 @@ import (
 	"strings"
 	"time"
 )
+
+func sendChartFile(portPath string) {
+	chartPath := "/home/jesse/code/helm-serial-getter/charts/test-0.1.0.tgz"
+
+	// Read the chart file
+	fileData, err := os.ReadFile(chartPath)
+	if err != nil {
+		log.Printf("Failed to read chart file %s: %v", chartPath, err)
+		return
+	}
+
+	// Base64 encode the file data
+	encodedData := base64.StdEncoding.EncodeToString(fileData)
+
+	// Open the port for writing
+	file, err := os.OpenFile(portPath, os.O_WRONLY, 0)
+	if err != nil {
+		log.Printf("Failed to open port %s for writing: %v", portPath, err)
+		return
+	}
+	defer file.Close()
+
+	// Send the base64 encoded data
+	_, err = file.WriteString(encodedData + "\n")
+	if err != nil {
+		log.Printf("Failed to write to port %s: %v", portPath, err)
+		return
+	}
+
+	fmt.Printf("Sent chart file (%d bytes, %d bytes encoded) via %s\n",
+		len(fileData), len(encodedData), portPath)
+}
 
 func main() {
 	// Create a pair of connected pseudoterminals using socat
@@ -69,7 +102,7 @@ func main() {
 	fmt.Println("Use either port to connect your helm client.")
 	fmt.Println("Data sent to one port will be received on the other.")
 
-	// Monitor for data on the virtual serial ports
+	// Monitor for data on the virtual serial ports and respond with chart data
 	go func() {
 		for {
 			// Try to read from vserial1
@@ -78,7 +111,13 @@ func main() {
 				file.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
 				n, err := file.Read(buf)
 				if err == nil && n > 0 {
-					fmt.Printf("Received on vserial1: %s", string(buf[:n]))
+					request := string(buf[:n])
+					fmt.Printf("Received request on vserial1: %s", request)
+
+					// If it's a chart request, send the chart file
+					if strings.Contains(request, "helm-chart") || strings.Contains(request, "GET") {
+						sendChartFile("/tmp/vserial1")
+					}
 				}
 				file.Close()
 			}
