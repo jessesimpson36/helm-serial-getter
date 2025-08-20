@@ -5,57 +5,91 @@ import (
 	"io"
 	"log"
 	"os"
-	"syscall"
-	"unsafe"
-)
-
-// ioctl constants for setting up PTYs
-const (
-	TIOCGPTN = 0x40045430 // Get PTY number
-	TIOCSPTLCK = 0x40045431 // Lock/unlock PTY
+	"os/exec"
+	"strings"
+	"time"
 )
 
 func main() {
-	// Open a master PTY
-	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	// Create a pair of connected pseudoterminals using socat
+	// This avoids the ioctl issues and is more portable
+	fmt.Println("Creating virtual serial port pair...")
+
+	// Use socat to create a PTY pair
+	cmd := exec.Command("socat", "-d", "-d", "pty,raw,echo=0,link=/tmp/vserial1", "pty,raw,echo=0,link=/tmp/vserial2")
+
+	// Capture stderr to get the PTY paths
+	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		log.Fatalf("Failed to open /dev/ptmx: %v", err)
-	}
-	defer master.Close()
-
-	// Get the PTY number
-	var ptyNum int
-	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), uintptr(TIOCGPTN), uintptr(unsafe.Pointer(&ptyNum))); errno != 0 {
-		log.Fatalf("Failed to get PTY number: %v", errno)
+		log.Fatalf("Failed to get stderr pipe: %v", err)
 	}
 
-	// Unlock the PTY
-	var lock int = 0 // 0 for unlock
-	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, master.Fd(), uintptr(TIOCSPTLCK), uintptr(unsafe.Pointer(&lock))); errno != 0 {
-		log.Fatalf("Failed to unlock PTY: %v", errno)
+	// Start the command
+	err = cmd.Start()
+	if err != nil {
+		log.Fatalf("Failed to start socat: %v\nMake sure socat is installed: sudo apt-get install socat", err)
 	}
 
-	// Construct the slave PTY path
-	slavePath := fmt.Sprintf("/dev/pts/%d", ptyNum)
-	fmt.Printf("Virtual serial port created: %s\n", slavePath)
+	// Give socat time to initialize
+	time.Sleep(100 * time.Millisecond)
 
-	// In a real application, you would now use 'master' to read/write data
-	// and connect another application to 'slavePath'.
-	// For demonstration, we'll just read from the master and print.
-	go func() {
-		buf := make([]byte, 1024)
-		for {
-			n, err := master.Read(buf)
-			if err != nil {
-				if err != io.EOF {
-					log.Printf("Error reading from master: %v", err)
+	// Read the PTY paths from stderr
+	buf := make([]byte, 1024)
+	n, err := stderr.Read(buf)
+	if err != nil && err != io.EOF {
+		log.Printf("Warning: Could not read socat output: %v", err)
+	}
+
+	output := string(buf[:n])
+	lines := strings.Split(output, "\n")
+
+	var ptyPaths []string
+	for _, line := range lines {
+		if strings.Contains(line, "/dev/pts/") {
+			// Extract PTY path
+			parts := strings.Fields(line)
+			for _, part := range parts {
+				if strings.HasPrefix(part, "/dev/pts/") {
+					ptyPaths = append(ptyPaths, part)
 				}
-				return
 			}
-			fmt.Printf("Received from virtual port: %s\n", string(buf[:n]))
+		}
+	}
+
+	if len(ptyPaths) >= 2 {
+		fmt.Printf("Virtual serial ports created:\n")
+		fmt.Printf("  Port 1: %s (or /tmp/vserial1)\n", ptyPaths[0])
+		fmt.Printf("  Port 2: %s (or /tmp/vserial2)\n", ptyPaths[1])
+	} else {
+		fmt.Printf("Virtual serial ports created:\n")
+		fmt.Printf("  Port 1: /tmp/vserial1\n")
+		fmt.Printf("  Port 2: /tmp/vserial2\n")
+	}
+
+	fmt.Println("Use either port to connect your helm client.")
+	fmt.Println("Data sent to one port will be received on the other.")
+
+	// Monitor for data on the virtual serial ports
+	go func() {
+		for {
+			// Try to read from vserial1
+			if file, err := os.OpenFile("/tmp/vserial1", os.O_RDONLY, 0); err == nil {
+				buf := make([]byte, 1024)
+				file.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+				n, err := file.Read(buf)
+				if err == nil && n > 0 {
+					fmt.Printf("Received on vserial1: %s", string(buf[:n]))
+				}
+				file.Close()
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	}()
 
-	// Keep the program running to allow interaction with the virtual port
-	select {}
+	// Wait for the socat process to finish or for interruption
+	fmt.Println("Virtual serial server running. Press Ctrl+C to stop.")
+	err = cmd.Wait()
+	if err != nil {
+		log.Printf("socat process ended: %v", err)
+	}
 }

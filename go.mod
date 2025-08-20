@@ -1,6 +1,6 @@
 module helm-serial-getter
 
-go 1.24.6
+go 1.21
 
 require (
 	github.com/creack/goselect v0.1.2 // indirect
