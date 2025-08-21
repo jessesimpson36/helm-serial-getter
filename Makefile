@@ -21,4 +21,7 @@ test:
 clean:
 	killall serve
 	killall socat
+	rm log.txt || true
+	rm -rf test || true
+
 

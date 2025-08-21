@@ -36,6 +36,14 @@ func parseSerialURL(url string) (ptyPath string, chartName string, err error) {
 }
 
 func main() {
+	// Set up logging to file
+	logFile, err := os.OpenFile("log.txt", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err != nil {
+		log.Fatalf("Failed to open log file: %v", err)
+	}
+	defer logFile.Close()
+	log.SetOutput(logFile)
+
 	if len(os.Args) < 2 {
 		log.Fatalf("Usage: %s [options] serial://path/to/pty/chartName.tgz", os.Args[0])
 	}
@@ -47,7 +55,7 @@ func main() {
 		log.Fatalf("Error parsing serial URL: %v", err)
 	}
 
-	fmt.Printf("Parsed URL - PTY path: %s, Chart name: %s\n", ptyPath, chartName)
+	log.Printf("Parsed URL - PTY path: %s, Chart name: %s\n", ptyPath, chartName)
 
 	mode := &serial.Mode{
 		BaudRate: 9600,
@@ -56,7 +64,7 @@ func main() {
 		StopBits: serial.OneStopBit,
 	}
 
-	fmt.Printf("Attempting to connect to serial port: %s\n", ptyPath)
+	log.Printf("Attempting to connect to serial port: %s\n", ptyPath)
 
 	// Retry connection a few times in case the server is still starting up
 	var port serial.Port
@@ -65,7 +73,7 @@ func main() {
 		if err == nil {
 			break
 		}
-		fmt.Printf("Connection attempt %d failed: %v\n", i+1, err)
+		log.Printf("Connection attempt %d failed: %v\n", i+1, err)
 		time.Sleep(time.Second)
 	}
 
@@ -74,7 +82,7 @@ func main() {
 	}
 	defer port.Close()
 
-	fmt.Printf("Successfully opened serial port: %s\n", ptyPath)
+	log.Printf("Successfully opened serial port: %s\n", ptyPath)
 
 	// Send a helm chart request using the chart name from the URL
 	chartRequest := fmt.Sprintf("GET helm-chart %s\n", chartName)
@@ -82,13 +90,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to write to serial port: %v", err)
 	}
-	fmt.Printf("Sent chart request: %s", chartRequest)
+	log.Printf("Sent chart request: %s", chartRequest)
 
 	// Read response until EOF marker is found
 	var receivedData strings.Builder
 	buf := make([]byte, 1024)
 
-	fmt.Println("Reading chart data...")
+	log.Println("Reading chart data...")
 	for {
 		n, err := port.Read(buf)
 		if err != nil {
@@ -101,7 +109,7 @@ func main() {
 
 			// Check if we've received the EOF marker
 			if strings.Contains(receivedData.String(), "<<<EOF>>>") {
-				fmt.Println("EOF marker detected, transfer complete!")
+				log.Println("EOF marker detected, transfer complete!")
 				break
 			}
 		}
@@ -119,17 +127,17 @@ func main() {
 		if err != nil {
 			log.Printf("Failed to decode base64 data: %v", err)
 		} else {
-			// Save the decoded file using the chart name from the URL
-			err = os.WriteFile(chartName, decodedData, 0644)
+			// Write the decoded file to stdout instead of saving to disk
+			_, err = os.Stdout.Write(decodedData)
 			if err != nil {
-				log.Printf("Failed to save file: %v", err)
+				log.Printf("Failed to write to stdout: %v", err)
 			} else {
-				fmt.Printf("Successfully saved chart file as %s (%d bytes)\n", chartName, len(decodedData))
+				log.Printf("Successfully wrote chart data to stdout (%d bytes)\n", len(decodedData))
 			}
 		}
 	} else {
-		fmt.Printf("Received data without EOF marker: %s\n", fullData)
+		log.Printf("Received data without EOF marker: %s\n", fullData)
 	}
 
-	fmt.Println("Client finished.")
+	log.Println("Client finished.")
 }

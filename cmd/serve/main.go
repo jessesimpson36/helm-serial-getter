@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/base64"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -39,14 +38,22 @@ func sendChartFile(portPath string) {
 		return
 	}
 
-	fmt.Printf("Sent chart file (%d bytes, %d bytes encoded) via %s\n",
+	log.Printf("Sent chart file (%d bytes, %d bytes encoded) via %s\n",
 		len(fileData), len(encodedData), portPath)
 }
 
 func main() {
+	// Set up logging to file
+	logFile, err := os.OpenFile("log.txt", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err != nil {
+		log.Fatalf("Failed to open log file: %v", err)
+	}
+	defer logFile.Close()
+	log.SetOutput(logFile)
+
 	// Create a pair of connected pseudoterminals using socat
 	// This avoids the ioctl issues and is more portable
-	fmt.Println("Creating virtual serial port pair...")
+	log.Println("Creating virtual serial port pair...")
 
 	// Use socat to create a PTY pair
 	cmd := exec.Command("socat", "-d", "-d", "pty,raw,echo=0,link=/tmp/vserial1", "pty,raw,echo=0,link=/tmp/vserial2")
@@ -90,17 +97,17 @@ func main() {
 	}
 
 	if len(ptyPaths) >= 2 {
-		fmt.Printf("Virtual serial ports created:\n")
-		fmt.Printf("  Port 1: %s (or /tmp/vserial1)\n", ptyPaths[0])
-		fmt.Printf("  Port 2: %s (or /tmp/vserial2)\n", ptyPaths[1])
+		log.Printf("Virtual serial ports created:\n")
+		log.Printf("  Port 1: %s (or /tmp/vserial1)\n", ptyPaths[0])
+		log.Printf("  Port 2: %s (or /tmp/vserial2)\n", ptyPaths[1])
 	} else {
-		fmt.Printf("Virtual serial ports created:\n")
-		fmt.Printf("  Port 1: /tmp/vserial1\n")
-		fmt.Printf("  Port 2: /tmp/vserial2\n")
+		log.Printf("Virtual serial ports created:\n")
+		log.Printf("  Port 1: /tmp/vserial1\n")
+		log.Printf("  Port 2: /tmp/vserial2\n")
 	}
 
-	fmt.Println("Use either port to connect your helm client.")
-	fmt.Println("Data sent to one port will be received on the other.")
+	log.Println("Use either port to connect your helm client.")
+	log.Println("Data sent to one port will be received on the other.")
 
 	// Monitor for data on the virtual serial ports and respond with chart data
 	go func() {
@@ -112,7 +119,7 @@ func main() {
 				n, err := file.Read(buf)
 				if err == nil && n > 0 {
 					request := string(buf[:n])
-					fmt.Printf("Received request on vserial1: %s", request)
+					log.Printf("Received request on vserial1: %s", request)
 
 					// If it's a chart request, send the chart file
 					if strings.Contains(request, "helm-chart") || strings.Contains(request, "GET") {
@@ -126,7 +133,7 @@ func main() {
 	}()
 
 	// Wait for the socat process to finish or for interruption
-	fmt.Println("Virtual serial server running. Press Ctrl+C to stop.")
+	log.Println("Virtual serial server running. Press Ctrl+C to stop.")
 	err = cmd.Wait()
 	if err != nil {
 		log.Printf("socat process ended: %v", err)
