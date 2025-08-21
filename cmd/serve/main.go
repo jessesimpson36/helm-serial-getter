@@ -32,8 +32,8 @@ func sendChartFile(portPath string) {
 	}
 	defer file.Close()
 
-	// Send the base64 encoded data
-	_, err = file.WriteString(encodedData + "\n")
+	// Send the base64 encoded data followed by EOF marker
+	_, err = file.WriteString(encodedData + "\n<<<EOF>>>\n")
 	if err != nil {
 		log.Printf("Failed to write to port %s: %v", portPath, err)
 		return

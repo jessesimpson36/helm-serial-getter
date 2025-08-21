@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"time"
 
 	"go.bug.st/serial"
@@ -49,19 +52,52 @@ func main() {
 	}
 	fmt.Printf("Sent chart request: %s", chartRequest)
 
-	// Read response (with timeout)
+	// Read response until EOF marker is found
+	var receivedData strings.Builder
 	buf := make([]byte, 1024)
-	for i := 0; i < 10; i++ { // Try reading multiple times
+
+	fmt.Println("Reading chart data...")
+	for {
 		n, err := port.Read(buf)
 		if err != nil {
 			log.Printf("Error reading from serial port: %v", err)
 			break
 		}
 		if n > 0 {
-			fmt.Printf("Received response: %s", string(buf[:n]))
-			break
+			data := string(buf[:n])
+			receivedData.WriteString(data)
+
+			// Check if we've received the EOF marker
+			if strings.Contains(receivedData.String(), "<<<EOF>>>") {
+				fmt.Println("EOF marker detected, transfer complete!")
+				break
+			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Extract the actual file data (everything before the EOF marker)
+	fullData := receivedData.String()
+	eofIndex := strings.Index(fullData, "<<<EOF>>>")
+	if eofIndex != -1 {
+		encodedData := strings.TrimSpace(fullData[:eofIndex])
+
+		// Decode the base64 data
+		decodedData, err := base64.StdEncoding.DecodeString(encodedData)
+		if err != nil {
+			log.Printf("Failed to decode base64 data: %v", err)
+		} else {
+			// Save the decoded file
+			outputFile := "received-chart.tgz"
+			err = os.WriteFile(outputFile, decodedData, 0644)
+			if err != nil {
+				log.Printf("Failed to save file: %v", err)
+			} else {
+				fmt.Printf("Successfully saved chart file as %s (%d bytes)\n", outputFile, len(decodedData))
+			}
+		}
+	} else {
+		fmt.Printf("Received data without EOF marker: %s\n", fullData)
 	}
 
 	fmt.Println("Client finished.")
