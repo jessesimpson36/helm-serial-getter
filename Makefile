@@ -1,4 +1,5 @@
 
+HELM_BIN ?= helm
 
 .PHONY: build install test serve clean
 
@@ -11,11 +12,11 @@ serve:
 	./serve &
 
 install:
-	/home/jesse/code/helm/bin/helm plugin uninstall serial-getter || true
-	/home/jesse/code/helm/bin/helm plugin install ./
+	$(HELM_BIN) plugin uninstall serial-getter || true
+	$(HELM_BIN) plugin install ./
 
 test:
-	/home/jesse/code/helm/bin/helm pull serial://tmp/vserial2/test-0.1.0.tgz
+	$(HELM_BIN) pull serial://tmp/vserial2/test-0.1.0.tgz
 
 clean:
 	killall serve

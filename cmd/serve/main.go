@@ -12,7 +12,7 @@ import (
 )
 
 func sendChartFile(portPath string) {
-	chartPath := "/home/jesse/code/helm-serial-getter/charts/test-0.1.0.tgz"
+	chartPath := "charts/test-0.1.0.tgz"
 
 	// Read the chart file
 	fileData, err := os.ReadFile(chartPath)
