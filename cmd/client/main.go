@@ -11,10 +11,42 @@ import (
 	"go.bug.st/serial"
 )
 
+func parseSerialURL(url string) (ptyPath string, chartName string, err error) {
+	if !strings.HasPrefix(url, "serial://") {
+		return "", "", fmt.Errorf("URL must start with serial://")
+	}
+
+	// Remove the serial:// prefix
+	path := strings.TrimPrefix(url, "serial://")
+
+	// Find the last / to separate the pty path from the chart filename
+	lastSlash := strings.LastIndex(path, "/")
+	if lastSlash == -1 {
+		return "", "", fmt.Errorf("invalid URL format: expected serial://path/to/pty/chartName.tgz")
+	}
+
+	ptyPath = path[:lastSlash]
+	chartName = path[lastSlash+1:]
+
+	if ptyPath == "" || chartName == "" {
+		return "", "", fmt.Errorf("invalid URL format: both pty path and chart name are required")
+	}
+
+	return ptyPath, chartName, nil
+}
+
 func main() {
-	// Use the virtual serial port created by serve.go
-	portName := "/tmp/vserial2" // Connect to the second port
-	// Alternative: you can also use the actual /dev/pts/X path shown by serve.go
+	if len(os.Args) != 2 {
+		log.Fatalf("Usage: %s serial://path/to/pty/chartName.tgz", os.Args[0])
+	}
+
+	serialURL := os.Args[1]
+	ptyPath, chartName, err := parseSerialURL(serialURL)
+	if err != nil {
+		log.Fatalf("Error parsing serial URL: %v", err)
+	}
+
+	fmt.Printf("Parsed URL - PTY path: %s, Chart name: %s\n", ptyPath, chartName)
 
 	mode := &serial.Mode{
 		BaudRate: 9600,
@@ -23,13 +55,12 @@ func main() {
 		StopBits: serial.OneStopBit,
 	}
 
-	fmt.Printf("Attempting to connect to virtual serial port: %s\n", portName)
+	fmt.Printf("Attempting to connect to serial port: %s\n", ptyPath)
 
 	// Retry connection a few times in case the server is still starting up
 	var port serial.Port
-	var err error
 	for i := 0; i < 5; i++ {
-		port, err = serial.Open(portName, mode)
+		port, err = serial.Open(ptyPath, mode)
 		if err == nil {
 			break
 		}
@@ -38,14 +69,14 @@ func main() {
 	}
 
 	if err != nil {
-		log.Fatalf("Failed to open serial port after 5 attempts: %v\nMake sure serve.go is running first.", err)
+		log.Fatalf("Failed to open serial port after 5 attempts: %v\nMake sure the server is running.", err)
 	}
 	defer port.Close()
 
-	fmt.Printf("Successfully opened virtual serial port: %s\n", portName)
+	fmt.Printf("Successfully opened serial port: %s\n", ptyPath)
 
-	// Simulate sending a helm chart request
-	chartRequest := "GET helm-chart example/nginx-chart\n"
+	// Send a helm chart request using the chart name from the URL
+	chartRequest := fmt.Sprintf("GET helm-chart %s\n", chartName)
 	_, err = port.Write([]byte(chartRequest))
 	if err != nil {
 		log.Fatalf("Failed to write to serial port: %v", err)
@@ -87,13 +118,12 @@ func main() {
 		if err != nil {
 			log.Printf("Failed to decode base64 data: %v", err)
 		} else {
-			// Save the decoded file
-			outputFile := "received-chart.tgz"
-			err = os.WriteFile(outputFile, decodedData, 0644)
+			// Save the decoded file using the chart name from the URL
+			err = os.WriteFile(chartName, decodedData, 0644)
 			if err != nil {
 				log.Printf("Failed to save file: %v", err)
 			} else {
-				fmt.Printf("Successfully saved chart file as %s (%d bytes)\n", outputFile, len(decodedData))
+				fmt.Printf("Successfully saved chart file as %s (%d bytes)\n", chartName, len(decodedData))
 			}
 		}
 	} else {
