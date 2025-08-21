@@ -32,12 +32,16 @@ func parseSerialURL(url string) (ptyPath string, chartName string, err error) {
 		return "", "", fmt.Errorf("invalid URL format: both pty path and chart name are required")
 	}
 
-	return ptyPath, chartName, nil
+	return "/"+ptyPath, chartName, nil
 }
 
 func main() {
 	if len(os.Args) != 2 {
+		// log all inputted args
+		log.Printf("Inputted args: %v", os.Args)
+		log.Printf("Inputted args length: %v", len(os.Args))
 		log.Fatalf("Usage: %s serial://path/to/pty/chartName.tgz", os.Args[0])
+
 	}
 
 	serialURL := os.Args[1]
