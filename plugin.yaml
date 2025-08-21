@@ -1,6 +1,12 @@
 name: serial-getter
+type: getter/v1
 version: 0.0.1
-downloaders:
+runtime: subprocess
+config:
+  protocols:
+  - serial
+runtimeConfig:
+  protocolCommands:
   - protocols:
-    - "serial"
-    command: "./client"
+    - serial
+    command: ./client
